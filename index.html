@@ -154,7 +154,8 @@
       <div class="big" id="q-pos"></div>
     </div>
     <div id="q-bar" class="rbar-wrap"></div>
-    <p class="note">ランクは「2126年の総GDP」と「総GDPの伸び率」で決まります（1万回のシミュレーションと比べた位置）。何が起きたかは「100年後へ」で。</p>
+    <p class="note" id="q-note"></p>
+    <p class="note">この組み合わせの番号：<a id="q-seed" href="#"></a>（このリンクを開くと、同じ6か国・同じ100年をもう一度見られます）</p>
   </section>
 
   <!-- 2026年の仮想地球 -->
@@ -223,7 +224,8 @@
 </main>
 <pre id="calib"></pre>
 
-<script src="data/countries.js"></script>
+<!-- データを作り直したら ?v= の数字を変える（古いデータがブラウザに残らないように） -->
+<script src="data/countries.js?v=2"></script>
 <script>
 // =====================================================================
 //  100年の計算（シミュレーション）
@@ -268,10 +270,24 @@ function makeRng(seed) {
 
 // 日本以外から n か国を引く
 const JAPAN = COUNTRIES.findIndex(c => c.name === "日本");
-function drawCountries(rng, n = 5) {
+// 引きやすさの重み：6分野のランクを A=4, B=3, C=2, D=1, E=0 点にした合計 s（0〜24）から w = 1 + s/8（1〜4倍）
+const RANK_POINT = { A: 4, B: 3, C: 2, D: 1, E: 0 };
+const WEIGHT = COUNTRIES.map(c => 1 + Object.values(c.rank).reduce((s, r) => s + RANK_POINT[r], 0) / 8);
+// weighted=true：まだ引いていない国の中から重みに比例した確率で1か国ずつ（ゲームの抽選）
+// weighted=false：全部の国が同じ確率（ランクの表を作るとき。「上位○%」の意味を保つため）
+function drawCountries(rng, n = 5, weighted = true) {
   const pool = COUNTRIES.map((_, i) => i).filter(i => i !== JAPAN);
   const out = [];
-  for (let k = 0; k < n; k++) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  for (let k = 0; k < n; k++) {
+    let j = 0;
+    if (weighted) {
+      let x = rng() * pool.reduce((s, i) => s + WEIGHT[i], 0);
+      while (j < pool.length - 1 && (x -= WEIGHT[pool[j]]) >= 0) j++;
+    } else {
+      j = Math.floor(rng() * pool.length);
+    }
+    out.push(pool.splice(j, 1)[0]);
+  }
   return out;
 }
 
@@ -494,7 +510,16 @@ function eventText(e) {
 // =====================================================================
 //  組み合わせのランク
 // =====================================================================
-const RANK_CUTS = [["S", 0.01], ["A", 0.15], ["B", 0.40], ["C", 0.70], ["D", 1.01]];
+// 区切りは「上位○%」（全部の国が同じ確率で引いたときの位置）で決める。
+// ゲームは強い国が出やすい重み付きの抽選なので、index.html?calibrate=10000&weighted で
+// 実際に引いたときに S 約5% / A 約10% / B 約20% / C 約35% / D 約30% になる境目を出して決めた
+const RANK_CUTS = [["S", 0.026], ["A", 0.08], ["B", 0.20], ["C", 0.52], ["D", 1.01]];  // S 上位2.6% / A 〜8% / B 〜20% / C 〜52% / D 残り
+const fmtPct = x => `${+(x * 100).toFixed(2)}%`;
+// 「上位○%」の表示。区切りと食い違わないよう切り上げる（10%未満は小数1けた）
+function topText(top) {
+  const p = Math.min(99.9, Math.max(0.1, top * 100));
+  return `上位${p < 10 ? (Math.ceil(p * 10 - 1e-9) / 10).toFixed(1) : Math.ceil(p - 1e-9)}%`;
+}
 
 // 小さい順に並べた値の配列 q（分位点）の中で、x 以下の割合（0〜1）
 function cdf(q, x) {
@@ -511,8 +536,8 @@ function rankOf(result, table) {
   return { letter, top };
 }
 
-// 1万回まわして、ランクの表（分位点）を作る
-function quantiles(arr, n = 200) {
+// たくさん（5万回）まわして、ランクの表（分位点）を作る
+function quantiles(arr, n = 1000) {  // 上位数%の境目を細かく決められるよう、1000等分
   const s = [...arr].sort((a, b) => a - b);
   return Array.from({ length: n + 1 }, (_, k) => s[Math.round(k / n * (s.length - 1))]);
 }
@@ -524,13 +549,13 @@ function buildRankTable(results) {
 }
 
 // =====================================================================
-//  確認モード（index.html?calibrate で開く）：1万回まわして分布を表示
+//  確認モード（index.html?calibrate=回数 で開く。&cseed=数字 で乱数の種を変えられる）：分布を表示
 // =====================================================================
-function calibrate(n = 10000, seed = 1) {
+function calibrate(n = 10000, seed = 1, weighted = false) {
   const rng = makeRng(seed);
   const t0 = performance.now();
   const results = [];
-  for (let k = 0; k < n; k++) results.push(simulate([JAPAN, ...drawCountries(rng)], rng));
+  for (let k = 0; k < n; k++) results.push(simulate([JAPAN, ...drawCountries(rng, 5, weighted)], rng));
   const ms = performance.now() - t0;
   const table = buildRankTable(results);
   const ranked = results.map(r => ({ r, ...rankOf(r, table) }));
@@ -544,7 +569,7 @@ function calibrate(n = 10000, seed = 1) {
   const evCount = t => results.reduce((s, r) => s + r.events.filter(e => e.type === t).length, 0) / n;
 
   const lines = [];
-  lines.push(`${n}回 ${Math.round(ms)}ms`);
+  lines.push(`${n}回 ${Math.round(ms)}ms  抽選：${weighted ? "重み付き（ゲームと同じ）" : "全部の国が同じ確率（ランクの表を作るとき）"}`);
   lines.push(`総人口 2126/2026 の比      ${pct(results.map(r => r.end.pop / r.start.pop))}`);
   lines.push(`総人口 2126（億人）        ${pct(results.map(r => r.end.pop / 1e8))}`);
   lines.push(`技術レベル（西暦）         ${pct(results.map(r => r.end.techYear))}`);
@@ -558,7 +583,26 @@ function calibrate(n = 10000, seed = 1) {
   lines.push(`1回あたりの出来事: 戦争 ${evCount("war").toFixed(2)}  戦争で併合 ${evCount("annex").toFixed(2)}  平和的併合 ${evCount("union").toFixed(3)}  同盟 ${evCount("ally").toFixed(2)}`);
   lines.push(`戦争が1回以上起きた割合 ${(results.filter(r => r.events.some(e => e.type === "war" || e.type === "annex")).length / n * 100).toFixed(1)}%`);
   lines.push(`一番効いた出来事の種類     ${JSON.stringify(count(results.map(r => r.top ? r.top.type + (r.top.res ? ":" + r.top.res : "") : "なし")))}`);
-  lines.push(`ランク                     ${JSON.stringify(count(ranked.map(x => x.letter)))}`);
+  lines.push(`ランク（今回の${n.toLocaleString()}回で作った表）  ${JSON.stringify(count(ranked.map(x => x.letter)))}`);
+  // data/countries.js に入っている表（RANK_TABLE）で判定すると設計どおりに分かれるか＝表が古くなっていないか
+  if (typeof RANK_TABLE !== "undefined" && RANK_TABLE) {
+    lines.push(`ランク（保存済みの表で判定）     ${JSON.stringify(count(results.map(r => rankOf(r, RANK_TABLE).letter)))}`);
+    // 両端（最小・最大付近）は毎回大きくぶれるので、5〜95%の範囲だけで比べる
+    const at = (q, p) => q[Math.round(p * (q.length - 1))];
+    const diff = k => Math.max(...Array.from({ length: 91 }, (_, i) => (i + 5) / 100)
+      .map(p => Math.abs(at(table[k], p) - at(RANK_TABLE[k], p)) / Math.max(Math.abs(at(RANK_TABLE[k], p)), 1e-9)));
+    lines.push(`保存済みの表とのずれ（5〜95%の分位点の最大の差）  総GDP ${(diff("gdp") * 100).toFixed(1)}%  伸び率 ${(diff("growth") * 100).toFixed(1)}%  スコア ${(diff("score") * 100).toFixed(1)}%`);
+    if (weighted) {
+      // 重み付きで引いたときの「上位○%」（保存済みの表＝同じ確率で引いたときの位置）を並べ、
+      // 目標の出現率（S 5% / A 10% / B 20% / C 35% / D 30%）になる境目を出す
+      const tops = results.map(r => rankOf(r, RANK_TABLE).top).sort((a, b) => a - b);
+      const cutAt = p => tops[Math.min(n - 1, Math.round(p * n) - 1)];
+      lines.push(`RANK_CUTS の候補（重み付きで S 5% / A 10% / B 20% / C 35% / D 30% になる「上位○%」）  ` +
+        [["S", 0.05], ["A", 0.15], ["B", 0.35], ["C", 0.70]].map(([l, p]) => `${l} 上位${(cutAt(p) * 100).toFixed(2)}%まで`).join(" / "));
+      lines.push(`重み付きで引いた組み合わせの「上位○%」の分布  ${[1, 5, 10, 15, 25, 35, 50, 70, 90].map(p => `${p}%:${(cutAt(p / 100) * 100).toFixed(1)}`).join("  ")}`);
+    }
+  }
+  lines.push(`今の RANK_CUTS：${RANK_CUTS.map(([l, c], i) => `${l} ${i ? fmtPct(RANK_CUTS[i - 1][1]) + "〜" : "上位"}${c < 1 ? fmtPct(c) : "100%"}`).join(" / ")}`);
   const show = (label, list) => {
     lines.push(`\n--- ${label} ---`);
     for (const x of list) lines.push(`${x.letter}(上位${(x.top * 100).toFixed(1)}%) ${x.r.names.slice(1).join("・")} | GDP ${fmt(x.r.end.gdp / 1e12)}兆 ×${fmt(x.r.growth)} | 人口 ${fmt(x.r.start.pop / 1e8)}→${fmt(x.r.end.pop / 1e8)}億 | ${x.r.end.techYear}年レベル | ${eventText(x.r.top)}`);
@@ -573,7 +617,9 @@ function calibrate(n = 10000, seed = 1) {
 
 if (location.search.includes("calibrate")) {
   const n = Number(new URLSearchParams(location.search).get("calibrate")) || 10000;
-  const { table, text } = calibrate(n);
+  const cseed = Number(new URLSearchParams(location.search).get("cseed")) || 1;  // 乱数の種（表を作るときは1）
+  const weighted = new URLSearchParams(location.search).has("weighted");          // &weighted でゲームと同じ重み付きの抽選
+  const { table, text } = calibrate(n, cseed, weighted);
   window.RANK_TABLE_NEW = table;
   document.getElementById("calib").textContent = text;
   const a = document.createElement("a");
@@ -634,6 +680,9 @@ function cardHtml(i, fixed) {
 
 // ---- 状態：ready → (Enter) 引く → y2026 → (Enter) 100年 → y2126 → (Enter) 引く …
 let state = "ready", ids = null, rng = null, result = null;
+// URL に ?seed=数字 があれば、最初の1回はその乱数の種で引く（同じ6か国・同じ100年になる。発表のデモ用）
+let urlSeed = (() => { const s = Number(new URLSearchParams(location.search).get("seed")); return Number.isInteger(s) && s > 0 ? s : null; })();
+let seedNow = null;
 
 function setButton(label, enabled = true) {
   $("go").innerHTML = `${label}<kbd>Enter</kbd>`;
@@ -650,7 +699,9 @@ async function draw() {
   setButton("めくっています…", false);
   ["prank", "p2026", "scroll-hint", "prun", "p2126"].forEach(id => $(id).classList.add("hidden"));
   window.scrollTo({ top: 0, behavior: "smooth" });
-  rng = makeRng((Date.now() ^ (Math.random() * 1e9)) >>> 0);
+  seedNow = urlSeed || 1 + Math.floor(Math.random() * 999999);  // 2回目からはランダム
+  urlSeed = null;
+  rng = makeRng(seedNow);
   ids = [JAPAN, ...drawCountries(rng)];
   $("cards").innerHTML = ids.map((i, k) => cardHtml(i, k === 0)).join("");
   const cards = [...$("cards").children];
@@ -661,6 +712,9 @@ async function draw() {
   }
   // 引いた時点で100年分を計算しておき、ランクだけ先に見せる（「100年後へ」ではこの結果を再生する）
   result = simulate(ids, rng);
+  const link = `${location.pathname}?seed=${seedNow}`;
+  $("q-seed").textContent = `seed=${seedNow}`;
+  $("q-seed").href = link;
   showQuickRank(result);
   show2026();
   state = "y2026";
@@ -690,20 +744,22 @@ function showQuickRank(r) {
   }
   const { letter, top } = rankOf(r, RANK_TABLE);
   const pos = Math.min(99.9, Math.max(0.1, top * 100));
-  const posText = `上位${pos.toFixed(pos < 10 ? 1 : 0)}%`;
+  const posText = topText(top);
   $("q-rank").textContent = letter;
   setRankClass($("q-rank"), letter);
+  $("q-note").textContent = `ランクは「2126年の総GDP」と「総GDPの伸び率」で決まります（${RANK_TABLE.runs.toLocaleString()}回のシミュレーションと比べた位置）。` +
+    `強い国ほど少し出やすい抽選なので、実際に引くと S は約5%・A は約10%の確率で出ます。何が起きたかは「100年後へ」で。`;
   $("q-pos").textContent = posText;
-  // バー：左が上位。区切りは RANK_CUTS（S 1% / A 15% / B 40% / C 70%）
+  // バー：左が上位。区切りは RANK_CUTS（S 2.6% / A 8% / B 20% / C 52%）
   let prev = 0, segs = "", ticks = "";
   for (const [l, cut] of RANK_CUTS) {
     const end = Math.min(cut, 1) * 100;
     segs += `<div class="rseg${l === letter ? " now" : ""}" style="flex:${end - prev};background:${RANK_COLOR[l]}">${end - prev >= 5 ? l : ""}</div>`;
-    if (end < 100) ticks += `<div class="rtick" style="left:${end}%">${end}%</div>`;
+    if (end < 100) ticks += `<div class="rtick" style="left:${end}%">${fmtPct(cut)}</div>`;
     prev = end;
   }
   $("q-bar").innerHTML = `<div class="rbar">${segs}</div>${ticks}` +
-    `<div class="rtick rank-S" style="left:0;top:50px;transform:none;font-weight:bold">S＝上位1%まで</div>` +
+    `<div class="rtick rank-S" style="left:0;top:50px;transform:none;font-weight:bold">S＝上位${fmtPct(RANK_CUTS[0][1])}まで</div>` +
     `<div class="rmark" style="left:${pos}%"><span style="position:relative">▼ 今回 ${posText}</span></div>`;
   $("prank").classList.remove("hidden");
   // 「今回」の文字が枠からはみ出したら内側に寄せる
@@ -815,7 +871,7 @@ function show2126(r) {
     const { letter, top } = rankOf(r, RANK_TABLE);
     $("rank").textContent = letter;
     setRankClass($("rank"), letter);
-    $("rank-pos").textContent = `上位${Math.max(0.1, top * 100).toFixed(top < 0.1 ? 1 : 0)}%`;
+    $("rank-pos").textContent = topText(top);
     $("rank-note").textContent = `総GDP ${fmtGdp(start.gdp)} → ${fmtGdp(end.gdp)}（${r.growth.toFixed(1)}倍）。` +
       `「2126年の総GDP」と「伸び率」の順位の平均を、${RANK_TABLE.runs.toLocaleString()}回のシミュレーションと比べています。`;
   } else {
