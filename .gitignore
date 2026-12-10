@@ -1,0 +1,7 @@
+# 遊ぶのに不要な元データ（fetch_data.py / fetch_owid.py で取り直せる）
+data/raw/
+data/owid/
+data/wb/
+__pycache__/
+.claude/
+CLAUDE.md

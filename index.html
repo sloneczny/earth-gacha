@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仮想地球ガチャ</title>
+<style>
+  :root {
+    --bg: #0d1630; --panel: #16234a; --line: #2b3d72; --text: #eef2ff; --sub: #9fb0dd;
+    --accent: #ffcc4d; --good: #5fd39a; --bad: #ff7a7a; --card: #fdfcf7; --card-text: #1b2340;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif; line-height: 1.5;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: 0.05em; }
+  h1 small { font-size: 14px; color: var(--sub); font-weight: normal; margin-left: 8px; }
+  h2 { margin: 0 0 12px; font-size: 20px; }
+  #go {
+    font: inherit; font-size: 18px; font-weight: bold; padding: 10px 22px; border: 0; border-radius: 10px;
+    background: var(--accent); color: #2a1d00; cursor: pointer;
+  }
+  #go:disabled { opacity: 0.45; cursor: default; }
+  #go kbd { font-size: 12px; font-weight: normal; margin-left: 6px; opacity: 0.7; }
+
+  /* カード */
+  #cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 20px 0; }
+  .card { perspective: 900px; aspect-ratio: 3 / 4.6; min-width: 0; }
+  .card-inner { position: relative; width: 100%; height: 100%; transition: transform 0.6s; transform-style: preserve-3d; }
+  .card.open .card-inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0; border-radius: 12px; backface-visibility: hidden; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; padding: 10px 8px;
+  }
+  .back {
+    background: repeating-linear-gradient(45deg, #26407f 0 10px, #1f3570 10px 20px);
+    border: 2px solid #4a66b3; justify-content: center; font-size: 42px; color: #8fa6e6;
+  }
+  .front { background: var(--card); color: var(--card-text); transform: rotateY(180deg); border: 2px solid #d9d2b8; }
+  .card.fixed .front { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .flag { width: 86%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 4px; border: 1px solid #ccc; background: #eee; }
+  .cname { font-weight: bold; font-size: 15px; text-align: center; margin: 6px 0 4px; line-height: 1.25; min-height: 2.5em; display: flex; align-items: center; }
+  .ranks { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; width: 100%; font-size: 11px; }
+  .ranks div { display: flex; justify-content: space-between; align-items: center; white-space: nowrap; letter-spacing: -0.03em; }
+  .rk { display: inline-block; flex: none; width: 18px; margin-left: 2px; text-align: center; border-radius: 4px; font-weight: bold; color: #fff; }
+  .rk-A { background: #d99a00; } .rk-B { background: #2f9e62; } .rk-C { background: #3b78c4; }
+  .rk-D { background: #8a8fa3; } .rk-E { background: #c7cad4; color: #555; }
+  .regime { margin-top: auto; font-size: 11px; color: #667; }
+  .stamp {
+    display: none; position: absolute; inset: 0; align-items: center; justify-content: center; text-align: center;
+    background: rgba(20, 20, 30, 0.62); color: #fff; font-weight: bold; font-size: 14px; border-radius: 12px; padding: 8px;
+    transform: rotateY(180deg); backface-visibility: hidden;  /* めくった後の向きに合わせる */
+  }
+  .card.gone .stamp { display: flex; }
+
+  /* パネル */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-top: 16px; }
+  .hidden { display: none !important; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 24px; }
+  .label { color: var(--sub); font-size: 13px; }
+  .big { font-size: 26px; font-weight: bold; }
+  .bar-row { display: grid; grid-template-columns: 6.5em 1fr 4em; align-items: center; gap: 8px; margin: 4px 0; font-size: 14px; }
+  .bar { position: relative; height: 12px; background: #0f1a3a; border-radius: 6px; overflow: hidden; }
+  .bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; }
+  .bar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; border-left: 2px dashed #6d7fb3; }
+  .pct { text-align: right; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chip { background: #0f1a3a; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 14px; }
+
+  /* 100年の計算 */
+  #year { font-size: 44px; font-weight: bold; font-variant-numeric: tabular-nums; }
+  .progress { height: 10px; background: #0f1a3a; border-radius: 5px; overflow: hidden; margin: 8px 0 12px; }
+  .progress span { display: block; height: 100%; width: 0; background: var(--accent); }
+  #ticker { min-height: 6em; font-size: 15px; color: var(--sub); }
+  #ticker div { animation: fade 0.4s; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } }
+
+  /* 2126年 */
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 16px; table-layout: fixed; }
+  table.cmp th:first-child { width: 8.5em; }
+  table.cmp th, table.cmp td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.cmp th { color: var(--sub); font-weight: normal; white-space: nowrap; }
+  table.cmp td.arrow { color: var(--sub); width: 2em; text-align: center; padding-left: 0; padding-right: 0; }
+  table.cmp tr > :last-child { width: 48%; }
+  .note { color: var(--sub); font-size: 13px; }
+  .down { color: var(--bad); } .up { color: var(--good); }
+  .japan { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; font-weight: bold; font-size: 18px; }
+  .japan img { width: 42px; border: 1px solid #ccc; border-radius: 3px; }
+  #event { margin-top: 18px; font-size: 18px; padding: 12px 14px; background: #0f1a3a; border-left: 4px solid var(--accent); border-radius: 6px; }
+  .rank-box { margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 14px; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); }
+  .rank-letter { font-size: 64px; font-weight: bold; line-height: 1; color: var(--accent); }
+  .fates { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; margin-top: 8px; font-size: 14px; }
+  footer { margin-top: 32px; color: var(--sub); font-size: 12px; }
+  footer a { color: var(--sub); }
+
+  @media (max-width: 900px) {
+    #cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card { aspect-ratio: 3 / 3.9; }
+  }
+  @media (max-width: 760px) {
+    h1 { font-size: 22px; }
+    .big { font-size: 22px; }
+    table.cmp { font-size: 14px; }
+    table.cmp th, table.cmp td { padding: 6px 4px; }
+    table.cmp th:first-child { width: 4.8em; white-space: normal; }
+    table.cmp td.arrow { width: 1.2em; }
+    table.cmp tr > :last-child { width: 44%; }
+    .panel { padding: 14px 12px; }
+  }
+  pre#calib { white-space: pre-wrap; font-size: 13px; }
+</style>
+</head>
+<body>
+<main id="game">
+  <header>
+    <h1>🌏 仮想地球ガチャ<small>日本 ＋ 5か国で、100年後の地球をつくる</small></h1>
+    <button id="go">ガチャを引く<kbd>Enter</kbd></button>
+  </header>
+
+  <div id="cards"></div>
+
+  <!-- 2026年の仮想地球 -->
+  <section id="p2026" class="panel hidden">
+    <h2>🌏 2026年の仮想地球</h2>
+    <div class="stats">
+      <div><div class="label">総人口</div><div class="big" id="s-pop"></div></div>
+      <div><div class="label">総国土</div><div class="big" id="s-area"></div></div>
+      <div>
+        <div class="label">政治体制</div>
+        <div class="chips" id="s-regime"></div>
+      </div>
+    </div>
+    <div class="label" style="margin-top:14px">資源の充足度（点線＝世界平均 100%）</div>
+    <div id="s-suff"></div>
+  </section>
+
+  <!-- 100年の計算 -->
+  <section id="prun" class="panel hidden">
+    <h2>⏳ 100年を計算中…</h2>
+    <div id="year">2026年</div>
+    <div class="progress"><span id="bar"></span></div>
+    <div id="ticker"></div>
+  </section>
+
+  <!-- 2126年の仮想地球 -->
+  <section id="p2126" class="panel hidden">
+    <h2>🌏 2126年の仮想地球</h2>
+    <table class="cmp">
+      <tr><th></th><th>2026年</th><td class="arrow"></td><th>2126年</th></tr>
+      <tr><th>総人口</th><td id="r-pop0"></td><td class="arrow">→</td><td id="r-pop1"></td></tr>
+      <tr><th>総国土</th><td id="r-area0"></td><td class="arrow">→</td><td id="r-area1"></td></tr>
+      <tr><th>技術レベル</th><td id="r-tech0"></td><td class="arrow">→</td><td id="r-tech1"></td></tr>
+      <tr><th>資源不足の影響</th><td colspan="3" id="r-short"></td></tr>
+    </table>
+
+    <div class="japan"><img id="jp-flag" alt="日本の国旗"> 日本</div>
+    <table class="cmp">
+      <tr><th>人口</th><td id="j-pop0"></td><td class="arrow">→</td><td id="j-pop1"></td></tr>
+      <tr><th>GDP</th><td id="j-gdp0"></td><td class="arrow">→</td><td id="j-gdp1"></td></tr>
+    </table>
+
+    <div id="event"></div>
+    <div class="label" style="margin-top:14px">6か国のその後</div>
+    <div class="fates" id="fates"></div>
+
+    <div class="rank-box">
+      <div class="label">この組み合わせのランク</div>
+      <div class="rank-letter" id="rank"></div>
+      <div id="rank-pos" class="big"></div>
+    </div>
+    <p class="note" id="rank-note"></p>
+  </section>
+
+  <footer>
+    データ：<a href="https://ourworldindata.org/">Our World in Data</a>（人口・1人あたりGDP・エネルギー・鉱物・穀物・淡水）、
+    World Bank（低地の割合）、Wikipedia日本語版（国土・政治体制・好戦度・因縁）、国旗画像：flagcdn.com。
+    GDPは購買力平価（2021年国際ドル）。100年の計算は授業用の簡単なモデルです。
+  </footer>
+</main>
+<pre id="calib"></pre>
+
+<script src="data/countries.js"></script>
+<script>
+// =====================================================================
+//  100年の計算（シミュレーション）
+// =====================================================================
+const CFG = {
+  START: 2026, YEARS: 100,
+  TOP_GROWTH: 0.02,               // 現実の世界のトップの1人あたりGDPの伸び（年）
+  FRONT_MIN: 0.005, FRONT_MAX: 0.02, FRONT_LOW: 2000,  // 一番進んだ国の伸び：貧しいほど0.5%、トップ級なら2%
+  KAPPA: 0.008,                   // 技術が一番進んだ国から広まる速さ（差のln × KAPPA が毎年縮まる）
+  ALLY_KAPPA: 0.006,              // 一番進んだ国と同盟していると、そのぶん速く広まる
+  ALT: 0.8,                       // 技術がe倍になるごとに、必要量の80%を代替エネルギー・リサイクルで補える
+  FOOD_TECH: 0.5,                 // 技術がe倍になるごとに、穀物の収量が50%増える
+  SHORT_TECH: 0.35,               // エネルギー・鉱物が0%のとき、技術の伸びの35%を失う
+  SHORT_POP: 0.004,               // 食料・水が0%のとき、人口が毎年0.4%余計に減る
+  POP_R0: 0.022, POP_SLOPE: 0.0065, POP_MIN: -0.005, // 人口の伸び率の行き先：1人あたりGDP 1000ドルで+2.2%、e倍になるごとに −0.65%（下限 −0.5%）
+  POP_ADJ: 0.03,                  // 国連推計の伸び率から、上の行き先へ毎年3%ずつ近づく
+  DENSITY: 1500, DENSITY_G: 5000, // 人口密度の上限（人/km²）：1人あたりGDP 5000ドルで1500人
+  SEA_MIN: 0.3, SEA_MAX: 1.0,     // 100年間の海面上昇（m）
+  WAR_P: 0.003,                   // 戦争の起こりやすさの係数
+  GRUDGE_W: 3,                    // 因縁がどれだけ戦争を起こしやすくするか
+  DEMO_PEACE: 0.2, JUNTA: 1.5,    // 民主制どうし ×0.2、軍事独裁が絡むと ×1.5
+  INSTAB: 0.25,                   // 体制の種類が1つ増えるごとに不安定さ +25%
+  ALLY_P: 0.002, ALLY_PEACE: 0.2, // 同盟の結びやすさ、同盟国どうしの戦争 ×0.2
+  ANNEX_RATIO: 4, ANNEX_P: 0.4,   // 軍事力が4倍以上なら、勝ったときに40%の確率で併合
+  UNION_RATIO: 30, UNION_P: 0.003,// 同盟国で軍事力が30倍以上違うと、平和的に併合されることがある
+  SUDDEN_W: 3,                    // 「一番効いた出来事」を選ぶとき、戦争・併合のような突然の出来事は3倍に数える
+};                                // （毎年少しずつ効く資源不足や技術の広まりは、100年分たまると必ず大きくなるため）
+const RES_JA = { energy: "エネルギー", mineral: "鉱物", food: "食料", water: "水" };
+const MIN_KEYS = ["iron_ore", "copper", "lithium", "rare_earths"];
+
+// 乱数（シードを決めると同じ結果を再現できる）
+function makeRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 日本以外から n か国を引く
+const JAPAN = COUNTRIES.findIndex(c => c.name === "日本");
+function drawCountries(rng, n = 5) {
+  const pool = COUNTRIES.map((_, i) => i).filter(i => i !== JAPAN);
+  const out = [];
+  for (let k = 0; k < n; k++) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  return out;
+}
+
+// 資源の充足度（世界平均＝1）。alt は代替で補える割合、foodBoost は収量の伸び
+function sufficiency(cs, alt = 0, foodBoost = 0) {
+  const P = cs.reduce((s, c) => s + c.P, 0);
+  const sum = k => cs.reduce((s, c) => s + c[k], 0);
+  const need = k => P * WORLD[k] / WORLD.pop;
+  const minShare = MIN_KEYS.reduce((s, _, k) => s + cs.reduce((t, c) => t + c.M[k], 0), 0) / MIN_KEYS.length / 100;
+  return {
+    energy: sum("E") / need("energy") + alt,
+    mineral: minShare / (P / WORLD.pop) + alt,
+    food: sum("F") * (1 + foodBoost) / need("food"),
+    water: sum("W") / need("water"),
+  };
+}
+
+function initState(i) {
+  const c = COUNTRIES[i];
+  const g = Math.max(c.gdppc, 500);
+  return {
+    id: i, name: c.name, regime: c.regime, war: c.war, L: c.lowland / 100,
+    P: c.pop, P0: c.pop, g, g0: g, A: c.area, A0: c.area,
+    E: c.energy, F: c.food, W: c.water, M: MIN_KEYS.map(k => c.minerals[k]),
+    r: c.growth, alive: true,
+  };
+}
+const gdp = c => c.P * c.g;
+const power = c => Math.sqrt(c.P) * Math.pow(c.g, 0.7);
+const grudge = (a, b) => COUNTRIES[a.id].grudge[b.id] || 0;
+const frontierRate = g => {
+  const x = Math.log(g / CFG.FRONT_LOW) / Math.log(WORLD.top_gdppc / CFG.FRONT_LOW);
+  return CFG.FRONT_MIN + (CFG.FRONT_MAX - CFG.FRONT_MIN) * Math.min(1, Math.max(0, x));
+};
+const techYear = gmax => {
+  const real = WORLD.top_gdppc * Math.exp(CFG.TOP_GROWTH * CFG.YEARS);
+  return Math.round(CFG.START + CFG.YEARS - Math.log(real / gmax) / CFG.TOP_GROWTH);
+};
+
+// 国 b の資源・国土・人口の割合 f を国 a へ移す（f=1 なら併合）
+function transfer(from, to, f) {
+  const movedP = from.P * f;
+  to.g = (to.P * to.g + movedP * from.g) / (to.P + movedP);
+  to.P += movedP; from.P -= movedP;
+  for (const k of ["A", "A0", "E", "F", "W", "P0"]) { to[k] += from[k] * f; from[k] -= from[k] * f; }
+  to.M = to.M.map((m, k) => m + from.M[k] * f); from.M = from.M.map(m => m * (1 - f));
+  if (f >= 1) from.alive = false;
+}
+
+function simulate(ids, rng) {
+  const cs = ids.map(initState);
+  const pairKey = (a, b) => a.id < b.id ? a.id + "-" + b.id : b.id + "-" + a.id;
+  const allies = new Set();
+  const events = [];               // 1回きりの出来事（戦争・併合・同盟）
+  const accum = {};                // 毎年たまっていく出来事（資源不足・水没・技術の広まり）
+  const gdpByYear = [];
+  const add = (key, info, year, value) => {
+    if (!accum[key]) accum[key] = { ...info, byYear: [] };
+    accum[key].byYear.push([year, value]);
+  };
+
+  const start = {
+    pop: cs.reduce((s, c) => s + c.P, 0), area: cs.reduce((s, c) => s + c.A, 0),
+    gdp: cs.reduce((s, c) => s + gdp(c), 0), suff: sufficiency(cs),
+    japan: { P: cs[0].P, gdp: gdp(cs[0]) },
+  };
+  const gmax0 = Math.max(...cs.map(c => c.g));
+  const sea = CFG.SEA_MIN + (CFG.SEA_MAX - CFG.SEA_MIN) * rng();
+  const nRegimes = new Set(cs.map(c => c.regime)).size;
+  const instab = 1 + CFG.INSTAB * (nRegimes - 1);
+  let lostPopFactor = 1, lostTechLog = 0, drowned = 0;
+  const lostBy = { energy: 0, mineral: 0, food: 0, water: 0 };
+
+  for (let t = 1; t <= CFG.YEARS; t++) {
+    const year = CFG.START + t;
+    const alive = cs.filter(c => c.alive);
+    const gdpNow = () => alive.reduce((s, c) => s + (c.alive ? gdp(c) : 0), 0);
+
+    // 1. 資源：一番足りない種類が効く。技術が上がった分は代替エネルギー・リサイクル・収量で補う
+    const front = alive.reduce((a, b) => (a.g >= b.g ? a : b));
+    const techGain = Math.max(0, Math.log(front.g / gmax0));
+    const s = sufficiency(alive, CFG.ALT * techGain, CFG.FOOD_TECH * techGain);
+    const emKey = s.energy < s.mineral ? "energy" : "mineral";
+    const fwKey = s.food < s.water ? "food" : "water";
+    const techMult = 1 - CFG.SHORT_TECH * (1 - Math.min(1, s[emKey]));
+    const popPenalty = CFG.SHORT_POP * (1 - Math.min(1, s[fwKey]));
+
+    // 2. 技術：各国は自分の水準に応じて伸び（貧しいほど遅い）、さらに一番進んだ国との差の分だけ近づく（キャッチアップ）
+    let lostGdp = 0;
+    for (const c of alive) {
+      const kappa = CFG.KAPPA + (allies.has(pairKey(c, front)) ? CFG.ALLY_KAPPA : 0);
+      const catchup = c === front ? 0 : kappa * Math.log(front.g / c.g);
+      const base = frontierRate(c.g) + catchup;
+      const grow = base * techMult;
+      lostGdp += (base - grow) * gdp(c);
+      if (c === front) lostTechLog += base - grow;
+      if (catchup > 0) add("catch-" + c.id, { type: "catch", from: front.name, to: c.name }, year, catchup * techMult * gdp(c));
+      c.g *= Math.exp(grow);
+    }
+    if (lostGdp > 0) { add("short-" + emKey, { type: "short", res: emKey, what: "tech" }, year, lostGdp); lostBy[emKey] += 1 - techMult; }
+
+    // 3. 人口：伸び率（豊かになるほど下がる）と上限（国土・技術）で更新し、食料・水が足りない分を削る
+    let lostPop = 0;
+    for (const c of alive) {
+      const target = Math.max(CFG.POP_MIN, CFG.POP_R0 - CFG.POP_SLOPE * Math.log(c.g / 1000));
+      c.r += (target - c.r) * CFG.POP_ADJ;
+      const r = c.r;
+      const K = Math.max(c.A * CFG.DENSITY * Math.pow(c.g / CFG.DENSITY_G, 0.3), c.P0 * 1.2 * c.A / Math.max(c.A0, 1e-9));
+      c.P += r > 0 ? r * c.P * (1 - c.P / K) : r * c.P;
+      lostPop += popPenalty * c.P * c.g;
+      c.P *= 1 - popPenalty;
+    }
+    if (popPenalty > 0) { add("short-" + fwKey, { type: "short", res: fwKey, what: "pop" }, year, lostPop); lostBy[fwKey] += popPenalty; }
+    lostPopFactor *= 1 - popPenalty;
+
+    // 4. 海面上昇：低地の割合が大きい国ほど国土が沈む
+    const h = y => sea * Math.pow(y / CFG.YEARS, 1.5);
+    const df = Math.sqrt(h(t) / 5) - Math.sqrt(h(t - 1) / 5);
+    for (const c of alive) {
+      const f = c.L * df;
+      if (f <= 0) continue;
+      drowned += c.A * f;
+      const loss = gdp(c) * f * 0.5;
+      c.A *= 1 - f; c.F *= 1 - f; c.W *= 1 - f; c.P *= 1 - f * 0.5;
+      add("sea-" + c.id, { type: "sea", name: c.name, share: 0, A0: c.A0 }, year, loss);
+      accum["sea-" + c.id].share = 1 - c.A / c.A0;
+    }
+
+    // 5. 戦争・同盟・併合（2国ずつ）
+    for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+      const a = cs[i], b = cs[j];
+      if (!a.alive || !b.alive) continue;
+      const key = pairKey(a, b);
+      let T = a.war * b.war * (1 + CFG.GRUDGE_W * grudge(a, b)) * instab;
+      if (a.regime === "民主制" && b.regime === "民主制") T *= CFG.DEMO_PEACE;
+      if (a.regime === "軍事独裁" || b.regime === "軍事独裁") T *= CFG.JUNTA;
+      if (allies.has(key)) T *= CFG.ALLY_PEACE;
+
+      if (rng() < CFG.WAR_P * T) {
+        const before = cs.map(c => gdp(c));
+        const pa = power(a), pb = power(b);
+        const [w, l] = rng() < pa * pa / (pa * pa + pb * pb) ? [a, b] : [b, a];  // 軍事力の2乗の比で勝ちやすい
+        const ratio = power(w) / power(l);
+        w.P *= 1 - 0.01 - 0.02 * rng(); l.P *= 1 - 0.03 - 0.05 * rng();   // 人口：勝った国 −1〜3%、負けた国 −3〜8%
+        w.g *= 1 - 0.02 - 0.04 * rng(); l.g *= 1 - 0.10 - 0.15 * rng();   // 1人あたりGDP：勝った国 −2〜6%、負けた国 −10〜25%
+        const annex = ratio >= CFG.ANNEX_RATIO && rng() < CFG.ANNEX_P;
+        const f = annex ? 1 : 0.1 + 0.25 * rng();
+        transfer(l, w, f);
+        allies.delete(key);
+        const impact = cs.reduce((s, c, k) => s + Math.abs(gdp(c) - before[k]), 0);
+        events.push({ type: annex ? "annex" : "war", year, a: a.name, b: b.name, winner: w.name, loser: l.name, f, impact, gdpAt: gdpNow() || 1 });
+      } else if (!allies.has(key)) {
+        const same = a.regime === b.regime ? 1 : 0.3;
+        if (rng() < CFG.ALLY_P * same * Math.max(0, 1 - 2 * T)) {
+          allies.add(key);
+          events.push({ type: "ally", year, a: a.name, b: b.name, impact: 0, gdpAt: gdpNow() || 1 });
+        }
+      } else {
+        const pa = power(a), pb = power(b);
+        const [big, small] = pa > pb ? [a, b] : [b, a];
+        if (power(big) / power(small) >= CFG.UNION_RATIO && rng() < CFG.UNION_P) {
+          const before = gdp(small);
+          transfer(small, big, 1);
+          events.push({ type: "union", year, winner: big.name, loser: small.name, impact: before, gdpAt: gdpNow() || 1 });
+        }
+      }
+    }
+
+    // 6. GDP（人口 × 1人あたりGDP）
+    gdpByYear[t] = cs.reduce((s, c) => s + (c.alive ? gdp(c) : 0), 0);
+  }
+
+  // 7. 出来事の効き具合を2126年の大きさにそろえて、一番効いたものを選ぶ
+  const gEnd = gdpByYear[CFG.YEARS];
+  for (const e of events) e.score = e.impact * gEnd / e.gdpAt * CFG.SUDDEN_W;
+  for (const [key, a] of Object.entries(accum)) {
+    const e = { ...a, key, year: a.byYear[0][0], score: a.byYear.reduce((s, [y, v]) => s + v * gEnd / gdpByYear[y - CFG.START], 0) };
+    delete e.byYear;
+    if (e.type === "short") e.amount = e.what === "pop" ? 1 - lostPopFactor : 1 - Math.exp(-lostTechLog);
+    if (e.type === "catch") { const c = cs.find(x => x.name === e.to); e.amount = c.g / c.g0; }
+    events.push(e);
+  }
+  events.sort((x, y) => y.score - x.score);
+
+  const alive = cs.filter(c => c.alive);
+  const japan = cs[0];
+  const byGdp = [...alive].sort((x, y) => gdp(y) - gdp(x));
+  return {
+    ids, names: cs.map(c => c.name), sea,
+    start,
+    end: {
+      pop: alive.reduce((s, c) => s + c.P, 0), area: alive.reduce((s, c) => s + c.A, 0), drowned,
+      gdp: gEnd, techYear: techYear(Math.max(...alive.map(c => c.g))),
+      japan: japan.alive ? { P: japan.P, gdp: gdp(japan), rank: byGdp.indexOf(japan) + 1, n: alive.length } : null,
+      countries: cs.map(c => ({ name: c.name, alive: c.alive, P: c.P, g: c.g, A: c.A })),
+    },
+    growth: gEnd / start.gdp,
+    lostPop: 1 - lostPopFactor, lostTech: 1 - Math.exp(-lostTechLog), lostBy,
+    regimes: cs.reduce((m, c) => (m[c.regime] = (m[c.regime] || 0) + 1, m), {}),
+    events, top: events[0] || null,
+  };
+}
+
+// 出来事を1行の文にする
+function eventText(e) {
+  if (!e) return "大きな出来事は起きなかった";
+  const pct = x => Math.round(x * 100) + "%";
+  switch (e.type) {
+    case "war": return `${e.a}と${e.b}の戦争（${e.year}年）→ ${e.winner}が${e.loser}の国土の${pct(e.f)}を獲得`;
+    case "annex": return `${e.winner}が戦争で${e.loser}を併合（${e.year}年）`;
+    case "union": return `${e.winner}が同盟国の${e.loser}を平和的に併合（${e.year}年）`;
+    case "ally": return `${e.a}と${e.b}の同盟（${e.year}年）`;
+    case "sea": return `海面上昇で${e.name}の国土の${pct(e.share)}が水没`;
+    case "catch": return `${e.from}の技術が広まり、${e.to}の1人あたりGDPが${e.amount.toFixed(1)}倍に`;
+    case "short": return e.what === "pop" ? `${RES_JA[e.res]}不足で人口が${pct(e.amount)}減った`
+                                          : `${RES_JA[e.res]}不足で技術の伸びが${pct(e.amount)}鈍った`;
+  }
+}
+
+// =====================================================================
+//  組み合わせのランク
+// =====================================================================
+const RANK_CUTS = [["S", 0.01], ["A", 0.15], ["B", 0.40], ["C", 0.70], ["D", 1.01]];
+
+// 小さい順に並べた値の配列 q（分位点）の中で、x 以下の割合（0〜1）
+function cdf(q, x) {
+  if (x <= q[0]) return 0;
+  if (x >= q[q.length - 1]) return 1;
+  let lo = 0, hi = q.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (q[m] <= x) lo = m; else hi = m; }
+  return (lo + (x - q[lo]) / (q[hi] - q[lo] || 1)) / (q.length - 1);
+}
+function rankOf(result, table) {
+  const score = (cdf(table.gdp, result.end.gdp) + cdf(table.growth, result.growth)) / 2;
+  const top = 1 - cdf(table.score, score);        // 上位何%か
+  const letter = RANK_CUTS.find(([, cut]) => top <= cut)[0];
+  return { letter, top };
+}
+
+// 1万回まわして、ランクの表（分位点）を作る
+function quantiles(arr, n = 200) {
+  const s = [...arr].sort((a, b) => a - b);
+  return Array.from({ length: n + 1 }, (_, k) => s[Math.round(k / n * (s.length - 1))]);
+}
+function buildRankTable(results) {
+  const g = results.map(r => r.end.gdp), gr = results.map(r => r.growth);
+  const qg = quantiles(g), qr = quantiles(gr);
+  const scores = results.map(r => (cdf(qg, r.end.gdp) + cdf(qr, r.growth)) / 2);
+  return { runs: results.length, gdp: qg, growth: qr, score: quantiles(scores) };
+}
+
+// =====================================================================
+//  確認モード（index.html?calibrate で開く）：1万回まわして分布を表示
+// =====================================================================
+function calibrate(n = 10000, seed = 1) {
+  const rng = makeRng(seed);
+  const t0 = performance.now();
+  const results = [];
+  for (let k = 0; k < n; k++) results.push(simulate([JAPAN, ...drawCountries(rng)], rng));
+  const ms = performance.now() - t0;
+  const table = buildRankTable(results);
+  const ranked = results.map(r => ({ r, ...rankOf(r, table) }));
+
+  const pct = (arr, ps = [1, 10, 25, 50, 75, 90, 99]) => {
+    const s = [...arr].sort((a, b) => a - b);
+    return ps.map(p => `${p}%:${fmt(s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))])}`).join("  ");
+  };
+  const fmt = x => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString() : (Math.round(x * 100) / 100).toString();
+  const count = (arr) => arr.reduce((m, x) => (m[x] = (m[x] || 0) + 1, m), {});
+  const evCount = t => results.reduce((s, r) => s + r.events.filter(e => e.type === t).length, 0) / n;
+
+  const lines = [];
+  lines.push(`${n}回 ${Math.round(ms)}ms`);
+  lines.push(`総人口 2126/2026 の比      ${pct(results.map(r => r.end.pop / r.start.pop))}`);
+  lines.push(`総人口 2126（億人）        ${pct(results.map(r => r.end.pop / 1e8))}`);
+  lines.push(`技術レベル（西暦）         ${pct(results.map(r => r.end.techYear))}`);
+  lines.push(`総GDP 2126（兆ドル）       ${pct(results.map(r => r.end.gdp / 1e12))}`);
+  lines.push(`総GDPの伸び（倍）          ${pct(results.map(r => r.growth))}`);
+  lines.push(`水没した国土（%）          ${pct(results.map(r => r.end.drowned / r.start.area * 100))}`);
+  lines.push(`資源不足で失った人口（%）  ${pct(results.map(r => r.lostPop * 100))}`);
+  lines.push(`資源不足で失った技術の伸び（%） ${pct(results.map(r => r.lostTech * 100))}`);
+  lines.push(`日本の人口 2126（万人）    ${pct(results.map(r => r.end.japan ? r.end.japan.P / 1e4 : 0))}`);
+  lines.push(`日本のGDP順位              ${JSON.stringify(count(results.map(r => r.end.japan ? r.end.japan.rank : "併合")))}`);
+  lines.push(`1回あたりの出来事: 戦争 ${evCount("war").toFixed(2)}  戦争で併合 ${evCount("annex").toFixed(2)}  平和的併合 ${evCount("union").toFixed(3)}  同盟 ${evCount("ally").toFixed(2)}`);
+  lines.push(`戦争が1回以上起きた割合 ${(results.filter(r => r.events.some(e => e.type === "war" || e.type === "annex")).length / n * 100).toFixed(1)}%`);
+  lines.push(`一番効いた出来事の種類     ${JSON.stringify(count(results.map(r => r.top ? r.top.type + (r.top.res ? ":" + r.top.res : "") : "なし")))}`);
+  lines.push(`ランク                     ${JSON.stringify(count(ranked.map(x => x.letter)))}`);
+  const show = (label, list) => {
+    lines.push(`\n--- ${label} ---`);
+    for (const x of list) lines.push(`${x.letter}(上位${(x.top * 100).toFixed(1)}%) ${x.r.names.slice(1).join("・")} | GDP ${fmt(x.r.end.gdp / 1e12)}兆 ×${fmt(x.r.growth)} | 人口 ${fmt(x.r.start.pop / 1e8)}→${fmt(x.r.end.pop / 1e8)}億 | ${x.r.end.techYear}年レベル | ${eventText(x.r.top)}`);
+  };
+  const sorted = [...ranked].sort((a, b) => a.top - b.top);
+  show("上位の例", sorted.slice(0, 6));
+  show("真ん中の例", sorted.slice(n / 2, n / 2 + 6));
+  show("下位の例", sorted.slice(-6));
+  show("ランダムな例", ranked.slice(0, 10));
+  return { table, text: lines.join("\n") };
+}
+
+if (location.search.includes("calibrate")) {
+  const n = Number(new URLSearchParams(location.search).get("calibrate")) || 10000;
+  const { table, text } = calibrate(n);
+  window.RANK_TABLE_NEW = table;
+  document.getElementById("calib").textContent = text;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(table)], { type: "application/json" }));
+  a.download = "rank_table.json";
+  a.textContent = "rank_table.json をダウンロード（data/ に置いて build_params.py を実行）";
+  a.style.color = "#ffcc4d";
+  document.getElementById("game").replaceChildren(a);
+}
+</script>
+
+<script>
+// =====================================================================
+//  画面と演出
+// =====================================================================
+const $ = id => document.getElementById(id);
+const FIELD_JA = { pop: "人口", tech: "技術", energy: "エネルギー", mineral: "鉱物", food: "食料", water: "水" };
+const REGIMES = ["民主制", "君主制", "社会主義", "軍事独裁"];
+const flagUrl = iso2 => `https://flagcdn.com/w160/${iso2}.png`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// 数の書き方
+function fmtPop(n) {
+  return n >= 1e8 ? `${(n / 1e8).toFixed(2)}億人` : `${Math.round(n / 1e4).toLocaleString()}万人`;
+}
+function fmtArea(a) {
+  return a >= 1e4 ? `${(a / 1e4).toLocaleString(undefined, { maximumFractionDigits: 1 })}万km²` : `${Math.round(a).toLocaleString()}km²`;
+}
+function fmtGdp(d) {
+  return d >= 1e12 ? `${(d / 1e12).toFixed(1)}兆ドル` : `${Math.round(d / 1e8).toLocaleString()}億ドル`;
+}
+function change(a, b) {
+  const p = (b / a - 1) * 100;
+  const cls = p < 0 ? "down" : "up";
+  return `<span class="${cls}">（${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(0)}%）</span>`;
+}
+
+// カード1枚分のHTML
+function cardHtml(i, fixed) {
+  const c = COUNTRIES[i];
+  const ranks = Object.keys(FIELD_JA).map(f =>
+    `<div>${FIELD_JA[f]}<span class="rk rk-${c.rank[f]}">${c.rank[f]}</span></div>`).join("");
+  return `
+    <div class="card${fixed ? " fixed open" : ""}" data-id="${i}">
+      <div class="card-inner">
+        <div class="face back">？</div>
+        <div class="face front">
+          <img class="flag" src="${flagUrl(c.iso2)}" alt="${c.name}の国旗"
+               onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'flag',textContent:'${c.iso2.toUpperCase()}'}))">
+          <div class="cname">${c.name}</div>
+          <div class="ranks">${ranks}</div>
+          <div class="regime">${fixed ? "固定 ・ " : ""}${c.regime}</div>
+        </div>
+        <div class="stamp"></div>
+      </div>
+    </div>`;
+}
+
+// ---- 状態：ready → (Enter) 引く → y2026 → (Enter) 100年 → y2126 → (Enter) 引く …
+let state = "ready", ids = null, rng = null;
+
+function setButton(label, enabled = true) {
+  $("go").innerHTML = `${label}<kbd>Enter</kbd>`;
+  $("go").disabled = !enabled;
+}
+
+function showJapanOnly() {
+  $("cards").innerHTML = cardHtml(JAPAN, true) + Array.from({ length: 5 }, () =>
+    `<div class="card"><div class="card-inner"><div class="face back">？</div></div></div>`).join("");
+}
+
+async function draw() {
+  state = "drawing";
+  setButton("めくっています…", false);
+  ["p2026", "prun", "p2126"].forEach(id => $(id).classList.add("hidden"));
+  rng = makeRng((Date.now() ^ (Math.random() * 1e9)) >>> 0);
+  ids = [JAPAN, ...drawCountries(rng)];
+  $("cards").innerHTML = ids.map((i, k) => cardHtml(i, k === 0)).join("");
+  const cards = [...$("cards").children];
+  await sleep(400);
+  for (let k = 1; k < cards.length; k++) {  // 1枚ずつめくる
+    cards[k].classList.add("open");
+    await sleep(700);
+  }
+  show2026();
+  state = "y2026";
+  setButton("100年後へ ▶");
+}
+
+function show2026() {
+  const cs = ids.map(initState);
+  const pop = cs.reduce((s, c) => s + c.P, 0), area = cs.reduce((s, c) => s + c.A, 0);
+  $("s-pop").textContent = fmtPop(pop);
+  $("s-area").textContent = fmtArea(area);
+  const reg = {};
+  ids.forEach(i => reg[COUNTRIES[i].regime] = (reg[COUNTRIES[i].regime] || 0) + 1);
+  $("s-regime").innerHTML = REGIMES.filter(r => reg[r]).map(r => `<span class="chip">${r} ${reg[r]}</span>`).join("");
+  const s = sufficiency(cs);
+  $("s-suff").innerHTML = Object.keys(RES_JA).map(k => {
+    const p = s[k] * 100;
+    const color = p >= 100 ? "var(--good)" : p >= 50 ? "var(--accent)" : "var(--bad)";
+    return `<div class="bar-row"><span>${RES_JA[k]}</span>
+      <div class="bar"><span style="width:${Math.min(p, 200) / 2}%;background:${color}"></span></div>
+      <span class="pct">${p >= 1000 ? "999+" : Math.round(p)}%</span></div>`;
+  }).join("");
+  $("p2026").classList.remove("hidden");
+}
+
+const EVENT_ICON = { war: "💥", annex: "🏴", union: "🤝", ally: "🤝", sea: "🌊", catch: "🚀", short: "⚠️" };
+
+async function run100() {
+  state = "running";
+  setButton("計算中…", false);
+  const result = simulate(ids, rng);
+  $("prun").classList.remove("hidden");
+  $("prun").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const ticker = $("ticker");
+  ticker.innerHTML = "";
+  // 年ごとに起きた出来事（戦争・併合・同盟）を流す
+  const timeline = result.events.filter(e => ["war", "annex", "union", "ally"].includes(e.type)).sort((a, b) => a.year - b.year);
+  let next = 0;
+  for (let t = 0; t <= CFG.YEARS; t++) {
+    const year = CFG.START + t;
+    $("year").textContent = `${year}年`;
+    $("bar").style.width = `${t}%`;
+    while (next < timeline.length && timeline[next].year <= year) {
+      const e = timeline[next++];
+      const div = document.createElement("div");
+      div.textContent = `${EVENT_ICON[e.type]} ${eventText(e)}`;
+      ticker.prepend(div);
+      while (ticker.children.length > 5) ticker.lastChild.remove();
+    }
+    await sleep(22);
+  }
+  if (!timeline.length) ticker.innerHTML = "<div>🕊️ 100年間、戦争も同盟もなかった</div>";
+  await sleep(300);
+  show2126(result);
+  state = "y2126";
+  setButton("もう一度引く ↻");
+}
+
+function show2126(r) {
+  const { start, end } = r;
+  // 全体
+  $("r-pop0").textContent = fmtPop(start.pop);
+  $("r-pop1").innerHTML = fmtPop(end.pop) + change(start.pop, end.pop);
+  $("r-area0").textContent = fmtArea(start.area);
+  $("r-area1").innerHTML = `${fmtArea(end.area)}<span class="note">（水没 −${fmtArea(end.drowned)}、${(end.drowned / start.area * 100).toFixed(1)}%）</span>`;
+  const g0 = Math.max(...ids.map(i => initState(i).g));
+  const tech0 = Math.round(CFG.START - Math.log(WORLD.top_gdppc / g0) / CFG.TOP_GROWTH);
+  $("r-tech0").textContent = `西暦${tech0}年レベル`;
+  $("r-tech1").innerHTML = `<b>西暦${end.techYear}年レベル</b>` +
+    (end.techYear > CFG.START + CFG.YEARS ? `<span class="note">（現実より${end.techYear - CFG.START - CFG.YEARS}年先）</span>` : "");
+  $("r-short").innerHTML = shortageText(r);
+
+  // 日本
+  $("jp-flag").src = flagUrl("jp");
+  $("j-pop0").textContent = fmtPop(start.japan.P);
+  $("j-gdp0").textContent = fmtGdp(start.japan.gdp);
+  if (end.japan) {
+    $("j-pop1").innerHTML = fmtPop(end.japan.P) + change(start.japan.P, end.japan.P);
+    $("j-gdp1").innerHTML = `${fmtGdp(end.japan.gdp)}${change(start.japan.gdp, end.japan.gdp)}　<b>${end.japan.n}か国中 ${end.japan.rank}位</b>`;
+  } else {
+    const e = r.events.find(x => (x.type === "annex" || x.type === "union") && x.loser === "日本");
+    $("j-pop1").innerHTML = `<span class="down">${e.winner}に併合された（${e.year}年）</span>`;
+    $("j-gdp1").textContent = "—";
+  }
+
+  // 一番効いた出来事
+  $("event").textContent = `${r.top ? EVENT_ICON[r.top.type] : "🕊️"} 一番効いた出来事：${eventText(r.top)}`;
+
+  // 6か国のその後（併合された国はカードにも印を付ける）
+  const gone = {};
+  r.events.filter(e => e.type === "annex" || e.type === "union").forEach(e => gone[e.loser] = e);
+  $("fates").innerHTML = end.countries.map(c => c.alive
+    ? `<div>${c.name}：${fmtPop(c.P)} ／ ${fmtGdp(c.P * c.g)}</div>`
+    : `<div class="down">${c.name}：${gone[c.name].winner}に併合（${gone[c.name].year}年）</div>`).join("");
+  [...$("cards").children].forEach(card => {
+    const name = COUNTRIES[card.dataset.id].name;
+    if (gone[name]) {
+      card.classList.add("gone");
+      card.querySelector(".stamp").textContent = `${gone[name].year}年 ${gone[name].winner}に併合`;
+    }
+  });
+
+  // ランク
+  if (typeof RANK_TABLE !== "undefined" && RANK_TABLE) {
+    const { letter, top } = rankOf(r, RANK_TABLE);
+    $("rank").textContent = letter;
+    $("rank-pos").textContent = `上位${Math.max(0.1, top * 100).toFixed(top < 0.1 ? 1 : 0)}%`;
+    $("rank-note").textContent = `総GDP ${fmtGdp(start.gdp)} → ${fmtGdp(end.gdp)}（${r.growth.toFixed(1)}倍）。` +
+      `「2126年の総GDP」と「伸び率」の順位の平均を、${RANK_TABLE.runs.toLocaleString()}回のシミュレーションと比べています。`;
+  } else {
+    $("rank").textContent = "？";
+    $("rank-pos").textContent = "ランク表がありません";
+    $("rank-note").textContent = "index.html?calibrate でランク表を作り、build_params.py を実行してください。";
+  }
+
+  $("prun").classList.add("hidden");
+  $("p2126").classList.remove("hidden");
+  $("p2126").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// 資源不足の影響を1行に
+function shortageText(r) {
+  const parts = [];
+  const worst = keys => keys.reduce((a, b) => (r.lostBy[a] >= r.lostBy[b] ? a : b));
+  if (r.lostPop >= 0.005) parts.push(`${RES_JA[worst(["food", "water"])]}不足で人口 <span class="down">−${Math.round(r.lostPop * 100)}%</span>`);
+  if (r.lostTech >= 0.005) parts.push(`${RES_JA[worst(["energy", "mineral"])]}不足で技術の伸び <span class="down">−${Math.round(r.lostTech * 100)}%</span>`);
+  return parts.length ? parts.join(" ／ ") : `<span class="up">資源は足りていた</span>`;
+}
+
+function onGo() {
+  if (state === "ready" || state === "y2126") draw();
+  else if (state === "y2026") run100();
+}
+
+if (!location.search.includes("calibrate")) {
+  showJapanOnly();
+  $("go").addEventListener("click", onGo);
+  document.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.repeat) { e.preventDefault(); onGo(); }
+  });
+}
+</script>
+</body>
+</html>
