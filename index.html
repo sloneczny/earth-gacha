@@ -140,7 +140,7 @@
 <body>
 <main id="game">
   <header>
-    <h1>🌏 仮想地球ガチャ<small>日本 ＋ 5か国で、100年後の地球をつくる</small></h1>
+    <h1>🌏 仮想地球ガチャ<small>日本 ＋ 5か国で、もし地球が6か国だけなら</small></h1>
     <button id="go">ガチャを引く<kbd>Enter</kbd></button>
   </header>
 
@@ -154,8 +154,6 @@
       <div class="big" id="q-pos"></div>
     </div>
     <div id="q-bar" class="rbar-wrap"></div>
-    <p class="note" id="q-note"></p>
-    <p class="note">この組み合わせの番号：<a id="q-seed" href="#"></a>（このリンクを開くと、同じ6か国・同じ100年をもう一度見られます）</p>
   </section>
 
   <!-- 2026年の仮想地球 -->
@@ -712,9 +710,6 @@ async function draw() {
   }
   // 引いた時点で100年分を計算しておき、ランクだけ先に見せる（「100年後へ」ではこの結果を再生する）
   result = simulate(ids, rng);
-  const link = `${location.pathname}?seed=${seedNow}`;
-  $("q-seed").textContent = `seed=${seedNow}`;
-  $("q-seed").href = link;
   showQuickRank(result);
   show2026();
   state = "y2026";
@@ -747,8 +742,6 @@ function showQuickRank(r) {
   const posText = topText(top);
   $("q-rank").textContent = letter;
   setRankClass($("q-rank"), letter);
-  $("q-note").textContent = `ランクは「2126年の総GDP」と「総GDPの伸び率」で決まります（${RANK_TABLE.runs.toLocaleString()}回のシミュレーションと比べた位置）。` +
-    `強い国ほど少し出やすい抽選なので、実際に引くと S は約5%・A は約10%の確率で出ます。何が起きたかは「100年後へ」で。`;
   $("q-pos").textContent = posText;
   // バー：左が上位。区切りは RANK_CUTS（S 2.6% / A 8% / B 20% / C 52%）
   let prev = 0, segs = "", ticks = "";
